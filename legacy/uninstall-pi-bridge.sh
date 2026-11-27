@@ -1,11 +1,18 @@
 #!/bin/sh
-# uninstall-bridge.sh — remove the v1 Polytoken→Orca bridge completely.
+# uninstall-pi-bridge.sh — remove the retired Pi masquerade from this machine.
+#
+# Earlier versions of this repo masked Orca's Pi agent: a `pi` PATH shim, a
+# wrapper and a hook script under ~/.config/polytoken/orca-bridge/, and seven
+# `orca-pi-bridge-*` entries in Polytoken's hooks.json. The Charm (crush) mask
+# uses none of them, and the hook entries would report a Polytoken session in
+# a Charm terminal to Orca as Pi. Run this once to take them out.
 #
 # Removes ONLY the seven exact managed hook entries from hooks.json (any
 # other entry — including other orca-* names — is preserved), deletes the
 # installed files under $HOME/.config/polytoken/orca-bridge/ (removing the
 # directory if then empty), and removes the ~/.local/bin/pi PATH shim only
-# when it still resolves to the managed wrapper.
+# when it still resolves to the managed wrapper (a real `pi` is never
+# touched).
 #
 # Transaction: validate (fail closed on malformed config) → stage (rename
 # owned files aside on the same filesystem, compute filtered hooks.json) →
@@ -25,7 +32,7 @@ SHIM="$SHIM_DIR/pi"
 
 MANAGED='["orca-pi-bridge-session-start","orca-pi-bridge-pre-user-prompt","orca-pi-bridge-pre-tool-use","orca-pi-bridge-notification","orca-pi-bridge-post-tool-use","orca-pi-bridge-post-tool-use-failure","orca-pi-bridge-stop"]'
 
-die() { echo "uninstall-bridge: $*" >&2; exit 1; }
+die() { echo "uninstall-pi-bridge: $*" >&2; exit 1; }
 
 STAGE=""
 HAD_HOOKS=0
@@ -93,7 +100,7 @@ fi
 
 # --- staging (same filesystem as hooks.json) ------------------------------------
 mkdir -p "$CONF_DIR"
-STAGE=$(mktemp -d "$CONF_DIR/.uninstall-bridge.XXXXXX") || die "mktemp failed in $CONF_DIR"
+STAGE=$(mktemp -d "$CONF_DIR/.uninstall-pi-bridge.XXXXXX") || die "mktemp failed in $CONF_DIR"
 
 if [ "$HAD_HOOKS" = 1 ]; then
     cp -p "$HOOKS" "$STAGE/backup-hooks.json" || die "backup of hooks.json failed"
@@ -114,7 +121,7 @@ fi
 # --- commit: hooks.json LAST -----------------------------------------------------
 if [ "$HAD_HOOKS" = 1 ]; then
     if ! mv "$STAGE/hooks.json" "$HOOKS"; then
-        echo "uninstall-bridge: hooks.json commit failed; rolling back" >&2
+        echo "uninstall-pi-bridge: hooks.json commit failed; rolling back" >&2
         exit 1
     fi
     COMMITTED_HOOKS=1

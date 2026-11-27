@@ -1,173 +1,181 @@
 # polytoken-orca
 
-Run **Polytoken** as an agent inside the **Orca** desktop app — no Orca fork,
-no upstream changes — by masquerading as the **Pi** agent entry. Polytoken
-sessions launch from Orca's Pi entry, report live `working / blocked / done`
-status to Orca's status chips, and resume into the same conversation via
-Orca's Resume.
+Run **Polytoken** as an agent inside the **Orca** desktop app, with no Orca
+fork and no upstream changes, by masking an agent Orca already knows:
+**Charm** (Charm's Crush, Orca agent id `crush`). Picking Charm in Orca, or
+starting a worker with `--agent crush`, starts a Polytoken session in the
+workspace.
+
+Orca's agent list is built in and plugins cannot add an agent id, so the
+mask has three small parts:
 
 ```
-Orca Pi entry ──> ~/.local/bin/pi (shim)
-                    └─> ~/.config/polytoken/orca-bridge/pi-polytoken   (wrapper)
-                          ├─ no --session   ──> exec polytoken new
-                          └─ --session P    ──> exec polytoken continue <id>   (P basename)
+Orca launches Charm:  crush --yolo
+        │
+        ├─ hooked launch (new tab, workspace create, CLI, automation, orchestration)
+        │     plugin/  "Polytoken as Charm"  (agent.launch.before, agent == crush only)
+        │        ├─ polytoken missing        -> launch refused with a reason
+        │        └─ otherwise                -> ~/.local/share/polytoken-orca/crush new
+        │
+        └─ unhooked launch (restored session, plugin off, typed by hand)
+              bin/crush on PATH (shim)       -> ~/.local/share/polytoken-orca/crush new
 
-Polytoken hooks (~/.config/polytoken/hooks.json, 7 managed entries)
-  └─> ~/.config/polytoken/orca-bridge/orca-pi-hook.sh
-        ├─ session_start         -> session_start {session_id, session_file}
-        ├─ pre_user_prompt       -> before_agent_start {prompt}
-        ├─ pre_tool_use          -> tool_call {tool_name, tool_input}   (ask_user_question => blocked)
-        ├─ notification          -> tool_call ask_user_question (=> blocked)
-        ├─ post_tool_use(_fail)  -> tool_execution_end
-        └─ stop                  -> agent_end (=> done)
-             └─ POST http://127.0.0.1:$PORT/hook/pi  (Orca agent-hook listener)
+~/.local/share/polytoken-orca/crush  =  the Polytoken binary, hard-linked under the name `crush`
 ```
 
-The pinned Orca transport + dialect contract, with provenance for every
-fact, lives in [`docs/orca-pi-contract.md`](docs/orca-pi-contract.md).
+- **`bin/crush`, the PATH shim.** Orca shows Charm as installed only when a
+  `crush` command is on PATH. The shim answers that probe and turns a Crush
+  command line into a Polytoken one.
+- **The process alias.** Orca waits for a foreground process named `crush`
+  before it types a prompt into a Charm terminal, and macOS names a process
+  after the file it was started from. So Polytoken is not run as
+  `polytoken`: the shim and the plugin keep a hard link to the Polytoken
+  binary named `crush` in `~/.local/share/polytoken-orca/` (a copy when
+  that folder is on another filesystem; never on PATH) and start that. It is
+  re-linked whenever the real binary changes, for example after
+  `polytoken update`.
+- **`plugin/`, the Orca plugin.** A worker-only plugin on Orca's
+  `agent.launch.before` hook. It rewrites a `crush` launch to the alias
+  directly, and refuses the launch with a clear reason when Polytoken is
+  not installed. Every other agent passes through before the plugin does
+  anything.
+
+The pinned Orca facts behind this, each with where it was read, are in
+[`docs/orca-crush-contract.md`](docs/orca-crush-contract.md).
+
+## How a launch is mapped
+
+| Orca gives | Polytoken gets |
+|---|---|
+| `crush` | `crush new` (the alias, so really `polytoken new`) |
+| `--yolo`, `-y` (Orca's Charm default) | dropped: Polytoken's permissions come from its own config |
+| any other argument, for example default args you set for Charm in Orca | passed to `polytoken new` unchanged (`--model`, `--facet`, ...) |
+| `continue [id]` or `attach [id]` as the first argument | kept as the subcommand, to resume by hand |
+| workspace folder | the terminal's working directory: Orca starts the terminal in the workspace and Polytoken uses the current folder. The hook is not told the path, so no `--working-dir` is added |
+| launch prompt | nothing on the command line. For Charm, Orca types the prompt into the running TUI once it sees the `crush` process |
+| environment | unchanged. The plugin adds no variables; Orca's `ORCA_*` pane variables reach Polytoken as they would reach Crush |
+
+Nothing here passes an orchestrator flag to Polytoken.
 
 ## Requirements
 
-- macOS (POSIX) with `sh`, `curl`, `jq` (macOS ships `/usr/bin/jq`), `node`
-  (only for the test-suite fake listener)
-- `polytoken` on PATH
-- Orca with **Settings → Agents → status hooks enabled** (already the
-  default on this machine)
+- macOS, `/bin/sh`.
+- `polytoken` on PATH or in `~/.local/bin` (also looked for in
+  `/opt/homebrew/bin` and `/usr/local/bin`).
+- Orca 1.4.248 or newer (plugin hooks). Checked against 1.4.278.
+- `jq`, only for the legacy uninstaller and its tests.
 
 ## Install
 
-### v1 bridge (recommended; includes the v0 wrapper)
+Three steps, all yours to run. Nothing in this repo installs itself.
+
+### 1. Put the shim on PATH
 
 ```sh
-sh bridge/install-bridge.sh --path-shim-force
+ln -s "$PWD/bin/crush" ~/.local/bin/crush
 ```
 
-Installs `pi-polytoken` + `orca-pi-hook.sh` (0755) under
-`~/.config/polytoken/orca-bridge/`, merges the seven managed hook entries
-into `~/.config/polytoken/hooks.json` (validate → stage → commit; timestamped
-backups in `orca-bridge/backups/`; idempotent; unrelated entries preserved),
-and creates the PATH shim `~/.local/bin/pi -> pi-polytoken`.
+Any folder on the PATH Orca sees will do. If the real Crush is installed,
+whichever `crush` comes first on PATH wins; this shim does not look for it.
 
-`--path-shim-force` deliberately **shadows** a real `pi` elsewhere on PATH
-(this machine has homebrew Pi at `/opt/homebrew/bin/pi` — it stays intact
-and invocable by absolute path; only PATH resolution changes). Without
-`--force` the installer refuses loudly if any other `pi` exists.
-
-### v0 wrapper only (no status bridge)
+### 2. Install the Orca plugin
 
 ```sh
-sh bridge/install-wrapper.sh [--path-shim | --path-shim-force]
+orca plugin install "$PWD/plugin" --json
 ```
 
-### One-time Orca setup (manual, in the Orca app)
+The plugin runs code, so the first run stops with `approval_required` and
+prints what it would be granted (a trusted worker, no capabilities, one hook:
+`agent.launch.before`) and the same command with `--approve <fingerprint>`.
+Read it, then run that command. The fingerprint is bound to the plugin's
+files and version, so take it from Orca's output, not from notes.
 
-1. **Settings → Agents: enable Pi** (it is disabled by default on this
-   machine — `settings.disabledTuiAgents` contains `pi`; the picker entry
-   and `--agent pi` CLI launches are refused while disabled).
-2. Pick **Pi** from the agent combobox in any worktree. Orca's `pi` launch
-   resolves through the shim to Polytoken. (Verified 2026-08-18: PATH
-   resolution of the shim works in both login-shell panes and direct-exec
-   panes; see "Verification status".)
+While working on the plugin, `orca plugin dev load "$PWD/plugin"` loads the
+folder in place instead and reloads it on change.
+
+### 3. Retire the Pi masquerade, if it was installed
+
+Earlier versions masked Orca's Pi agent and left seven `orca-pi-bridge-*`
+entries in `~/.config/polytoken/hooks.json`. Left in place they report a
+Polytoken session in a Charm terminal to Orca as Pi. Remove them once:
+
+```sh
+sh legacy/uninstall-pi-bridge.sh
+```
+
+It removes only those seven entries, the two scripts in
+`~/.config/polytoken/orca-bridge/`, and `~/.local/bin/pi` when that is still
+our shim (a real `pi` is left alone). Any other hook entry is kept. The
+folder stays if it still holds `pi-polytoken.argv.log`; delete it by hand.
+
+### In Orca
+
+Charm must be enabled in **Settings → Agents** (it is on this machine). It then
+appears in the agent picker as installed.
 
 ## Daily use
 
-- **Launch**: pick Pi in the agent combobox → Polytoken TUI starts in the
-  worktree. Tabs/chips will say "Pi" (accepted trade-off).
-- **Status**: the worktree chip shows `working` during turns, `blocked`
-  (worktree status "permission") while a Polytoken question overlay is up,
-  `done` at end of turn.
-- **Resume**: close the pane, then use Orca's Resume — Orca relaunches
-  `pi --session <log.jsonl>`, the wrapper maps it to
-  `polytoken continue <session-id>`, and the prior conversation is back.
-- Every wrapper invocation is recorded in
-  `~/.config/polytoken/orca-bridge/pi-polytoken.argv.log` (bounded, stdin
-  never logged) — useful to see exactly what Orca passed.
-
-## Verification status
-
-All logic is covered by 79 shell tests runnable anywhere
-(`sh bridge/test/test_*.sh` — no Orca needed). Most recently re-verified
-against **production Orca 1.4.205** (2026-09-18, self-served via `orca` CLI
-in a scratch worktree; earlier full verification on 1.4.184, 2026-08-18 —
-see `docs/orca-pi-contract.md` §7 for what changed between versions):
-
-| Capability | Status |
-|---|---|
-| Shim PATH resolution in Orca panes | ✅ verified live (1.4.184 + 1.4.205) |
-| `pi` → `polytoken new` in a real Orca pane | ✅ verified live (1.4.184 + 1.4.205) |
-| Chip cycle `working → done` during a real turn | ✅ verified live (1.4.184 + 1.4.205) |
-| Chip `blocked` on `ask_user_question` overlay | ✅ verified live (1.4.184 + 1.4.205; answering the overlay needs the GUI — terminal-sent keystrokes are ignored) |
-| Resume: `pi --session <log.jsonl>` → `polytoken continue <id>`, same session + prior conversation | ✅ verified live (1.4.184 + 1.4.205, `sessions-v1` paths) |
-| Launch from the **Pi picker entry** (AC.2) | ✅ delegated — operator accepted the CLI verification as witness (2026-09-18); the combobox path itself was not exercised (Pi remains disabled in Settings → Agents) |
-| Orca **Resume UI click** (vs. the recorded argv shape, already proven) | ✅ delegated — same basis; the `pi --session` relaunch itself was verified live in a real Orca pane |
-
-> Witness decision (2026-09-18): the operator judged the orca-CLI
-> verification sufficient for v0/v1/v2; the tags are cut on that basis.
-> The two UI interactions above remain available as optional extras.
-
-Note: Orca 1.4.205 has **no native Polytoken agent** (the `polytoken`
-hook files some tools install under `~/.orca/agent-hooks/` belong to an
-unreleased upstream PR and their `/hook/polytoken` route 404s on 1.4.205).
-The Pi masquerade remains the only working integration — details in
-`docs/orca-pi-contract.md` §7.2.
-
-## Operator finish line (RESOLVED 2026-09-18)
-
-The operator accepted the orca-CLI verification as the smoke witness for
-all three milestones; v0/v1/v2 are tagged on that basis (2026-09-18, Orca
-1.4.205). Note AC.2's combobox launch path itself was never exercised —
-Pi is still in `disabledTuiAgents` — so if you ever enable Pi and want
-the UI witnessed too:
-
-1. **Orca → Settings → Agents: enable Pi** (currently disabled; `--agent pi`
-   CLI launches are refused until then).
-2. **Picker smoke (AC.2)**: open any worktree, pick **Pi** from the agent
-   combobox → the Polytoken TUI must start there. Watch the chip:
-   `working` during a turn, `blocked` (worktree shows "permission") when
-   you answer a question, `done` at rest. The exact launch argv is
-   recorded automatically in
-   `~/.config/polytoken/orca-bridge/pi-polytoken.argv.log`.
-3. **Resume smoke (AC.6)**: exit the pane (Ctrl-C or /quit), then use
-   Orca's **Resume** → the same session must come back (same session id,
-   prior conversation visible).
-
-If anything misbehaves: `sh bridge/test/test_orca_pi_hook.sh` re-validates
-the dialect against pinned fixtures; uninstall is one command (below).
+- **Launch**: pick **Charm**, or `orca orchestration worker-start --agent crush ...`.
+  A Polytoken TUI starts in the workspace.
+- **What Orca shows**: the name **Charm** and Charm's icon, on the tab, in
+  the picker and in telemetry. Orca has no way to rename a built-in agent.
+- **Resume by hand**: `crush continue` (picker) or `crush continue <id>` in
+  a workspace terminal reopens a session, still under the name `crush`.
+- **Plugin log**: `orca plugin logs local.polytoken-crush` shows each
+  rewrite or refusal.
 
 ## Known limitations
 
-- **Everything is labeled "Pi"** in Orca UI and telemetry (by design).
-- **Session-history panel**: Polytoken sessions do **not** appear in Orca's
-  Pi session-history listing (Orca scans a Pi-specific store we do not
-  write). Sessions remain resumable via live/recent panes; this is the
-  documented v2 decision (resume-only).
-- **`notification` events** are Polytoken harness events (job completions,
-  service restarts), not permission prompts; the bridge surfaces their
-  `.summary` as a blocked flash. Real interaction blocking comes from
-  `ask_user_question`.
-- **Direct-exec panes** (`terminal create --command pi`, no shell): the
-  Polytoken TUI's cursor-position probe can fail if the pane was never
-  displayed (observed once in a headless worktree). Login-shell panes and
-  visible panes are unaffected; if you hit it, open/switch to the tab and
-  relaunch.
-- macOS/POSIX only.
+- **Not yet smoke-tested in a live Orca.** The hook, the shim and the
+  alias are covered by tests, and Polytoken was run under the hard-link
+  name in isolation (it works, and macOS reports the process as `crush`).
+  A launch from Orca's picker and an orchestration dispatch still need a
+  first run once the plugin is approved.
+- **Status chips are coarse.** Orca has no status hooks for Charm (its
+  listener has no `/hook/crush` route), so there is no `working / blocked /
+  done` reporting from Polytoken. Orca only knows a `crush` process is in
+  the terminal. The retired Pi bridge reported status through `/hook/pi`;
+  that route labels the terminal as Pi, so it was not carried over.
+- **No session resume from Orca.** Orca keeps no session identity for
+  Charm. Its Resume, a restored terminal or a woken workspace starts
+  `crush` again, which opens a *new* Polytoken session. Use
+  `crush continue` to get back to a conversation.
+- **Daemons are named `crush` too.** A Polytoken session started this way
+  runs its daemon from the alias, so `ps` and Activity Monitor show `crush`.
+  `polytoken sessions` and `polytoken reap` handle these sessions normally.
+- **Launches the plugin leaves alone.** A Charm command that is not a plain
+  `crush ...` line (a command override, or default args using `$VAR`, `;`,
+  `&&`) is passed through unchanged for the shell and the PATH shim.
+- **Other launch hooks still run.** A plugin that points agents at a proxy
+  through environment variables (for example an LLM router) treats this
+  launch as Crush. Turn Charm off there if Polytoken should not be routed.
+- macOS only.
+
+## Tests
+
+```sh
+for t in test/test_*.sh; do sh "$t" || exit 1; done   # shim (16) + legacy uninstaller (8)
+orca plugin test plugin                                # launch hook (12 tests)
+orca plugin validate plugin && orca plugin check plugin
+```
+
+None of them need a running Orca, a real Polytoken or a real Crush. The
+plugin tests run the hook as Orca would and cover: a `crush` launch
+rewritten, every other agent untouched, and the refusal when Polytoken is
+missing.
 
 ## Uninstall
 
 ```sh
-sh bridge/uninstall-bridge.sh      # removes hooks entries, scripts, our shim
-# or, for a wrapper-only install:
-sh bridge/uninstall-wrapper.sh
+orca plugin uninstall local.polytoken-crush
+rm ~/.local/bin/crush                       # the symlink from step 1
+rm -rf ~/.local/share/polytoken-orca        # the process alias
 ```
-
-Both refuse to touch anything they do not own (retargeted shims, unrelated
-`orca-*` hook entries, real `pi` binaries). `uninstall-bridge.sh` is the
-one to use once the bridge is installed.
 
 ## Re-checking after an Orca update
 
-Orca auto-updates; the hook dialect/transport may drift. Re-verify in one
-command: `sh bridge/test/test_orca_pi_hook.sh` (fixtures mirror Orca's own
-listener expectations), then check `docs/orca-pi-contract.md` §7 (drift
-notes per Orca release) and §9 (smoke log) for the Orca version each
-verification ran against.
+Orca updates itself, and the mask depends on facts in its bundle. After an
+update, compare `docs/orca-crush-contract.md` §1 with the files it names:
+the agent id, the probed command, `expectedProcess` and how the prompt is
+delivered for `crush`. If Orca gains a way to register agents, or a native
+Polytoken entry, retire the mask in favour of it.
