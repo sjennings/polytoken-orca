@@ -220,6 +220,19 @@ else
     bad "PATH symlink install" "rc=$rc executable=$chmod_ok out=$(head -c 200 "$T/out")"
 fi
 
+# --- 14b. used as Charm's command in Orca: run by full path, no PATH entry -------
+# Orca types `<command> '--yolo'` into the terminal's shell; polytoken itself
+# is found in ~/.local/bin even though nothing of ours is on PATH.
+new_home h14b; make_stub "$H/.local/bin"
+HOME="$H" PATH="$BASE" STUB_LOG="$LOG" XDG_DATA_HOME="" sh -c "'$SHIM' '--yolo' --model opus" > "$T/out" 2>&1
+rc=$?
+if [ $rc = 0 ] && grep -qx "self=$ALIAS" "$LOG" \
+   && [ "$(grep '^arg=' "$LOG" | tr '\n' ' ')" = "arg=<new> arg=<--model> arg=<opus> " ]; then
+    ok "run by full path as an Orca command override: --yolo dropped, Polytoken started as crush"
+else
+    bad "full-path command override" "rc=$rc out=$(head -c 200 "$T/out") log=$(tr '\n' ' ' < "$LOG")"
+fi
+
 # --- 15. never passes an orchestrator flag --------------------------------------
 if ! grep -q "orchestrator" "$SHIM" && ! grep -qi "herdr" "$SHIM"; then
     ok "the shim never mentions an orchestrator or herdr"

@@ -1,25 +1,28 @@
 #!/bin/sh
-# crush — PATH shim that runs Polytoken where Orca expects Charm's Crush.
+# crush — runs Polytoken where Orca expects Charm's Crush.
 #
-# Orca shows its Charm agent (id `crush`) as installed only when a `crush`
-# command is on PATH, and starts it as:
-#     crush [--yolo] [default args set for Charm in Orca]
-# The launch prompt is typed into the running TUI afterwards, never passed
-# on argv. This shim answers that probe and turns such a launch into:
+# Orca starts its Charm agent (id `crush`) as:
+#     <command> [--yolo] [arguments set for Charm in Orca]
+# where <command> is `crush`, or the command set for Charm in Orca's
+# Settings → Agents. The launch prompt is typed into the running TUI
+# afterwards, never passed on argv. Use this script as that command (by its
+# full path), or put it on PATH as `crush`. It turns the launch into:
 #     <data dir>/polytoken-orca/crush new [args]
 #
-# Why the alias: Orca waits for a foreground process named `crush` before
-# it types a prompt into a Charm terminal, and macOS names a process after
-# the file it was started from. A symlink or `exec polytoken` would run as
-# `polytoken`, so the Polytoken binary is hard-linked (copied when it is on
-# another filesystem) as `crush` in a private folder that is never on PATH,
-# and refreshed whenever the real binary changes.
+# Why not `polytoken` itself as the command: Orca only treats a terminal as
+# running Charm, and only submits a prompt to it, while the foreground
+# process is named `crush`, and macOS names a process after the file it was
+# started from. A symlink or `exec polytoken` would run as `polytoken`, so
+# the Polytoken binary is hard-linked (copied when it is on another
+# filesystem) as `crush` in a private folder that is never on PATH, and
+# refreshed whenever the real binary changes.
 #
-# Mapping (keep in step with plugin/src/launch.ts, which applies the same
-# rules to the launches Orca hooks):
+# Mapping:
 #   --version | -v | -V (first arg)  -> polytoken --version
-#   --help | -h         (first arg)  -> this shim's usage
-#   --yolo | -y                      -> dropped (no Polytoken equivalent)
+#   --help | -h         (first arg)  -> this script's usage
+#   --yolo | -y                      -> dropped (Orca adds it for Charm when
+#                                       the agent runs with full access;
+#                                       Polytoken rejects it)
 #   new | continue | attach (first   -> kept as the subcommand, so
 #     remaining arg)                    `crush continue <id>` resumes a session
 #   anything else                    -> passed to `polytoken new` in order
@@ -86,7 +89,7 @@ case "${1:-}" in
         ;;
 esac
 
-POLYTOKEN=$(find_polytoken) || fail "polytoken was not found on PATH, in ~/.local/bin, /opt/homebrew/bin or /usr/local/bin. Install Polytoken, or remove this shim to use the real Crush." 127
+POLYTOKEN=$(find_polytoken) || fail "polytoken was not found on PATH, in ~/.local/bin, /opt/homebrew/bin or /usr/local/bin. Install Polytoken, or stop using this script as Charm's command to run the real Crush." 127
 
 case "${1:-}" in
     --version|-v|-V)

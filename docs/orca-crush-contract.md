@@ -2,20 +2,20 @@
 
 The facts about Orca that the Charm (`crush`) mask depends on, each with
 where it was read, so drift can be re-checked quickly after Orca updates
-itself. All of §1–§3 were read on 2026-11-27 from **production Orca
-1.4.278** on the operator's Mac.
+itself. Read on 2026-11-27 from **production Orca 1.4.278 and 1.4.280** on
+the operator's Mac.
 
 Provenance keys:
 
 - **[BUNDLE]** — Orca's own code in the installed app:
   `/Applications/Orca.app/Contents/Resources/app.asar.unpacked/out/shared/…`
   (readable CommonJS), and the minified chunks beside it.
-- **[TYPES]** — the plugin typings `orca plugin types <dir>` writes
-  (`.orca/types/orca-host/index.d.ts`).
+- **[LIVE]** — observed in the running Orca through the `orca` CLI, in a
+  throwaway workspace of this repo.
 - **[PROBE]** — a request sent to the running Orca's local agent-hook
   listener with a junk pane key.
-- **[SETTINGS]** — the operator's
-  `~/Library/Application Support/orca/profiles/local-default/orca-data.json`.
+- **[SETTINGS]** — the operator's live settings, read without writing
+  (§3).
 - **[LOCAL]** — run on this machine, outside Orca.
 
 ---
@@ -25,19 +25,14 @@ Provenance keys:
 | Fact | Value | Source |
 |---|---|---|
 | Agent id | `crush` | **[BUNDLE]** `agent-launch/catalog/tui-agent-config.js` |
-| Name shown | `Charm` | **[BUNDLE]** `agent-launch/catalog/tui-agent-display-names.js` |
+| Name shown | `Charm` | **[BUNDLE]** `agent-launch/catalog/tui-agent-display-names.js`; **[LIVE]** `orca agent installed` |
 | Icon | Charm's own (bundled `crush-*.png`; favicon domain `charm.sh`) | **[BUNDLE]** `agent-status/presentation/agent-type-icon-agent.js`, `tui-agent-favicon-domains.js` |
-| Command probed on PATH ("installed") | `crush`, no aliases, no extra required commands | **[BUNDLE]** `detectCmd: 'crush'` |
-| Launch command | `crush` (no `launchCmd`, so it defaults to `detectCmd`) plus the agent's default args | **[BUNDLE]** `resolveTuiAgentConfig` |
-| Default args on this machine | `--yolo` (Orca's YOLO flag for Charm) | **[SETTINGS]** `settings.agentDefaultArgs.crush`; **[BUNDLE]** `agent-launch/permissions/tui-agent-permissions.js` |
-| Expected process name | `crush` (`expectedProcess` defaults to `detectCmd`) | **[BUNDLE]** `resolveTuiAgentConfig` |
+| Default command | `crush` (`detectCmd`; no `launchCmd`) | **[BUNDLE]** `resolveTuiAgentConfig` |
+| Command override | `settings.agentCmdOverrides.crush` replaces the default command; the agent's arguments are appended to it | **[BUNDLE]** `agent-launch/startup/tui-agent-launch-command.js` (`resolveAgentLaunchCommand`) |
+| "Installed" check | the default command on PATH, **or** the override command when one is set | **[BUNDLE]** main chunk `installed-agent-detection-*.js`; **[LIVE]** `orca agent installed` lists Charm with the override set |
+| Flag Orca adds | `--yolo`, when the agent's permission resolves to full access (`settings.agentPermissionDefault`, per-agent `agentPermissionOverrides`) | **[BUNDLE]** `agent-launch/permissions/tui-agent-permissions.js`, `agent-launch/choices/tui-agent-launch-defaults.js`; **[LIVE]** §6 |
+| Expected process name | `crush` (`expectedProcess` defaults to `detectCmd`; an override does not change it) | **[BUNDLE]** `resolveTuiAgentConfig`, `tui-agent-startup.js` |
 | Prompt delivery | `promptInjectionMode: 'stdin-after-start'`: the prompt is never on argv; Orca types it into the TUI after start | **[BUNDLE]** `tui-agent-config.js`, `agent-launch/startup/tui-agent-startup.js` (`followupPrompt`) |
-| Enabled | yes (`crush` is not in `settings.disabledTuiAgents`) | **[SETTINGS]** |
-
-The same id, name and probed command are listed by the installed
-`addisflava.llm-router` plugin (`worker/orca-agents.mjs`:
-`{ id: 'crush', name: 'Charm', commands: ['crush'] }`), which mirrors
-Orca's registry.
 
 ## 2. Why the process must be named `crush`
 
@@ -55,9 +50,15 @@ Orca's registry.
   agent like Charm is recognised by that same process name. **[BUNDLE]**
   `orchestration/orchestration-dispatch-refusal-contract.js`, and
   `isTerminalRunningAgent` in the main bundle.
-- A command line is also recognised by its first word's basename, so
-  `/…/polytoken-orca/crush new` reads as a Charm launch. **[BUNDLE]**
-  `recognizeAgentProcessFromCommandLine`.
+- Seen live with the same Polytoken session started two ways in one Orca
+  terminal, then sent a prompt with `orca terminal send --text … --enter`
+  **[LIVE]**:
+
+  | Started as | Process name | Orca's send result |
+  |---|---|---|
+  | `polytoken new` | `polytoken` | `submit: null` — typed as raw input, not treated as an agent prompt |
+  | `crush --yolo` (this repo's launcher) | `crush` | `submit: { pastedAt, enteredAt }` — pasted and submitted as an agent prompt; Polytoken showed it and began the turn |
+
 - What macOS reports as the process name (`p_comm`, the value node-pty
   reads; `ps -o ucomm`) **[LOCAL]**, tested with a binary started through
   each kind of indirection named `crush`:
@@ -74,33 +75,27 @@ Orca's registry.
   `--version` answers normally; `new` starts a session whose daemon also
   runs from the alias (so it shows as `crush`, with `polytoken daemon …` as
   its arguments); `polytoken sessions` lists it and `polytoken reap` sees
-  it. Tested with `--sessions-dir`/`--log-dir` pointed at a scratch folder
-  and every `ORCA_*` variable unset.
+  it.
 
-## 3. The launch hook
+## 3. Where Orca keeps its settings
 
-- `agent.launch.before` (host API 1.3+) runs before Orca starts an agent
-  CLI from any launcher: new tab, workspace create, CLI, automation,
-  orchestration. Payload `{ agent, workspaceId, workspaceKind, terminalId?,
-  command, env }`; `command` and `env` can be changed with `next`, or the
-  launch refused with `{ deny }`. **[TYPES]**
-- The payload carries **no path**: `workspaceId` only. The terminal is
-  already in the workspace folder, which is what Polytoken uses.
-- `env` arrives as `{}`; whatever a hook returns there is merged over the
-  launch environment. The mask adds nothing. **[BUNDLE]** (the call site in
-  `app.asar`, around `agent.launch.before`)
-- **Not hooked**: restores of saved sessions, and launches carrying a
-  resume origin or a provider session. Those run the agent's own command,
-  which is why `bin/crush` must be on PATH as well. **[TYPES]** (hook
-  summary) and **[BUNDLE]** (the same call site)
-- A hook that throws, or runs past 2 s, counts as passing unless the
-  manifest says `onError: "deny"`. The mask uses `pass`: a broken plugin
-  must not stop other agents, and for Charm the PATH shim still applies.
-  **[TYPES]**
-- Orca also has a per-agent command override in settings
-  (`settings.agentCmdOverrides`, empty on this machine). It was not used:
-  it has no way to refuse a launch, and the process-name rule in §2 holds
-  either way. **[SETTINGS]**
+- Live settings are in SQLite:
+  `~/Library/Application Support/orca/profiles/local-default/profile-state.db`,
+  table `profile_state_documents`, row `domain = 'settings'`, a JSON
+  payload. Read it with `sqlite3 -readonly`; never write it.
+- `profiles/local-default/orca-data.json` beside it is a **stale export**
+  (last written 2026-10-25 on this machine). An earlier version of this
+  document read Charm's settings from it and was wrong about the current
+  values.
+- Keys that matter for Charm: `agentCmdOverrides.crush` (the command),
+  `agentDefaultArgs.crush` (the arguments), `agentPermissionDefault` and
+  `agentPermissionOverrides.crush` (whether `--yolo` is added),
+  `disabledTuiAgents` (whether Charm is offered).
+- The picker in the app works from a cached scan of installed agents that
+  the window refreshes on its own schedule; `orca agent installed` asks the
+  host directly. **[BUNDLE]** renderer `store-*.js`
+  (`detectedAgentIds`, `refreshAgents`), main `preflight:detectAgents` /
+  `preflight:refreshAgents`.
 
 ## 4. Status and resume
 
@@ -111,11 +106,11 @@ Orca's registry.
   none).
 - Charm has no title table and no identity rest signal in the bundle, so
   Orca's only evidence about a Charm terminal is the process name and
-  generic terminal activity. **[BUNDLE]**
-  `agent-status/title/tui-agent-rest-signal.js`
+  generic terminal activity. `orca worktree ps` lists no agent for it.
+  **[BUNDLE]** `agent-status/title/tui-agent-rest-signal.js`; **[LIVE]**
 - Charm is not in the agent list of the host API's session-resume call, and
   nothing in the bundle maps a Charm session id to a resume command. A
-  restored or resumed Charm terminal runs `crush` again. **[TYPES]**,
+  restored or resumed Charm terminal runs Charm's command again.
   **[BUNDLE]**
 - The retired Pi masquerade reported status and a resume identity through
   `/hook/pi` in Pi's dialect. That route is keyed by pane but labelled by
@@ -134,16 +129,16 @@ From `polytoken --help` and `polytoken new --help`, 0.9.11 **[LOCAL]**:
   before the subcommand.
 - `polytoken continue [id]` resumes a session; `polytoken attach [id]`
   reattaches a running one.
+- An unknown flag such as `--yolo` is an error: `unexpected argument`.
 - There is no orchestrator option on `new`, and the mask passes none.
 
 ## 6. Verification log
 
 | What | Date | Orca | Result |
 |---|---|---|---|
-| Plugin hook tests (`orca plugin test plugin`) | 2026-11-27 | 1.4.278 CLI | 12 pass |
-| `orca plugin validate` / `orca plugin check` | 2026-11-27 | 1.4.278 CLI | valid; grants: trusted worker, no capabilities, hook `agent.launch.before` |
-| Shim tests (`test/test_crush_shim.sh`) | 2026-11-27 | n/a | 16 pass |
+| Launcher tests (`test/test_crush_shim.sh`) | 2026-11-27 | n/a | 17 pass |
 | Legacy uninstaller tests | 2026-11-27 | n/a | 8 pass |
-| Polytoken under the hard-link name, isolated | 2026-11-27 | n/a | works; process reported as `crush` (§2) |
-| Launch from the Charm picker entry in a live Orca | — | — | **not yet run** (plugin awaits the operator's approval) |
-| Orchestration `worker-start --agent crush` with a prompt | — | — | **not yet run** |
+| Charm's command set to `polytoken`, full access: `orca agent launch --agent crush --surface terminal --prompt …` | 2026-11-27 | 1.4.280 | ❌ Orca ran `polytoken '--yolo'`; Polytoken exited with `unexpected argument '--yolo'`; prompt `not-delivered` |
+| `polytoken new` typed in an Orca terminal, then a prompt sent through Orca | 2026-11-27 | 1.4.280 | ❌ process `polytoken`; Orca sees no agent (`submit: null`) |
+| `crush --yolo` (the launcher) in the same terminal, then a prompt sent through Orca | 2026-11-27 | 1.4.280 | ✅ process `crush`; alias hard-linked; prompt pasted and submitted; Polytoken showed the prompt and started the turn. The model reply did not arrive: Polytoken's own provider is set to `http://localhost:3456` and nothing was listening there (connection refused), which is outside this repo |
+| Launch from Orca with the launcher as Charm's command (`orca agent launch --agent crush --prompt …`) | — | — | **not yet run**: needs the operator to set the command in Settings → Agents |
