@@ -3,9 +3,9 @@
 #
 # Earlier versions of this repo masked Orca's Pi agent: a `pi` PATH shim, a
 # wrapper and a hook script under ~/.config/polytoken/orca-bridge/, and seven
-# `orca-pi-bridge-*` entries in Polytoken's hooks.json. The Charm (crush) mask
-# uses none of them, and the hook entries would report a Polytoken session in
-# a Charm terminal to Orca as Pi. Run this once to take them out.
+# `orca-pi-bridge-*` entries in Polytoken's hooks.json. The current setup uses
+# none of them, and the hook entries would report a Polytoken session to Orca
+# as Pi. Run this once to take them out.
 #
 # Removes ONLY the seven exact managed hook entries from hooks.json (any
 # other entry — including other orca-* names — is preserved), deletes the

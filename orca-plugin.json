@@ -2,8 +2,8 @@
   "manifestVersion": 2,
   "id": "polytoken",
   "name": "Polytoken",
-  "version": "0.2.0",
-  "description": "Opens Polytoken sessions in Orca, and installs the launcher that lets Polytoken stand in for the Charm agent. macOS only.",
+  "version": "0.3.0",
+  "description": "Opens Polytoken sessions in Orca. macOS only.",
   "repository": "https://github.com/sjennings/polytoken-orca",
   "engines": {
     "orca": ">=1.4.280"
@@ -17,10 +17,6 @@
         "id": "polytoken.new",
         "title": "Polytoken: New Session",
         "when": "workspace"
-      },
-      {
-        "id": "polytoken.installLauncher",
-        "title": "Polytoken: Install Launcher for Charm"
       }
     ]
   },
