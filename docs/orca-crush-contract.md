@@ -149,6 +149,12 @@ From `polytoken --help` and `polytoken new --help`, 0.9.11 **[LOCAL]**:
 | Launches with an 11 s delay added before the TUI: as the shell, as a silent process named `crush`, and as one that prints a line first | 2026-12-22 | 1.4.319 | ✅ all three delivered the prompt, so a delay alone does not lose it |
 | `polytoken new` started under its own name, then a prompt sent through Orca | 2026-12-22 | 1.4.319 | ❌ status row appears (`agentType: polytoken`), but the send result has no `submit` receipt: typed as raw input. The alias is still needed |
 | Plugin tests, `orca plugin validate .` | 2026-12-22 | 1.4.319 | 4 pass; valid. The plugin was **not** installed or run inside Orca |
+| MiMo Code (`mimo-code`) with command `polytoken new`, opened as CLI: `orca agent launch --agent mimo-code --prompt …` | 2026-12-22 | 1.4.319 | ✅ ran `polytoken new --prompt '…'` under its own name, no alias; answered |
+| `orca orchestration worker-start --agent mimo-code`, same settings | 2026-12-22 | 1.4.319 | ✅ 3 of 3 workers got the brief, did the task and reported `worker_done`. One asked a question with `ask` and used the reply; one received a message sent while it was working |
+| `orca orchestration worker-start --agent crush` with the launcher | 2026-12-22 | 1.4.319 | ✅ 1 of 1: got the brief, did the task, reported `worker_done` |
+| `orca orchestration send --to dispatch:<id>` to a MiMo worker that had already reported | 2026-12-22 | 1.4.319 | ✅ the task was done, but in a new terminal (`delivery: started_fresh`), so without the first worker's conversation. Not compared with Charm |
+| `orca orchestration dispatch --inject` into a running MiMo terminal (process `polytoken`) | 2026-12-22 | 1.4.319 | ❌ refused 9 of 9 times, `no_agent_detected` |
+| `orca orchestration dispatch --inject` into a running Charm terminal (process `crush`) | 2026-12-22 | 1.4.319 | ✅ accepted 2 of 3 times, and both tasks were completed. The first try, about 25 s after launch, was refused with `no_agent_detected`; a retry on the same terminal worked. Cause not found |
 
 ## 7. Changes in Orca 1.4.319 and Polytoken 0.10.3
 
@@ -173,4 +179,9 @@ From `polytoken --help` and `polytoken new --help`, 0.9.11 **[LOCAL]**:
 - **Plugins cannot define agents.** `contributes.agentHarnesses` is reserved
   and must be empty (`shared/plugins/contributions/plugin-contribution-points.js`
   **[BUNDLE]**).
+- **MiMo Code works without the alias.** Orca passes its launch prompt as
+  `--prompt` and adds no `--yolo`, so its command can be `polytoken new`
+  **[BUNDLE]** **[LIVE]**. It must be set to open as CLI; its default is
+  chat. The limit is `dispatch --inject`, which needs a process name or
+  title Orca recognizes; `polytoken` is neither (§6).
 - **Not re-read:** the picker cache (§3) and session resume (§4).

@@ -2,7 +2,8 @@
 
 Repo that lets Polytoken stand in for Orca's Charm agent (agent id `crush`):
 one launcher script used as Charm's command, an Orca plugin that ships it,
-tests and docs. No Orca fork.
+tests and docs. No Orca fork. MiMo Code (`mimo-code`) can also stand in, with
+command `polytoken new` opened as CLI; that is settings only, with no code here.
 
 ## Layout
 
@@ -68,7 +69,8 @@ tests and docs. No Orca fork.
 
 - Charm mask re-checked 2026-12-22 against production Orca **1.4.319** and
   Polytoken **0.10.3**: see `docs/orca-crush-contract.md` §6 for what was
-  run live and what was not.
+  run live and what was not. MiMo Code and orchestration were tested the same
+  day; `dispatch --inject` does not work with MiMo Code.
 - The Pi masquerade (tags `v0`/`v1`/`v2`, verified on Orca 1.4.184 and
   1.4.205) is retired. Its files live in git history; only its uninstaller
   remains, under `legacy/`.

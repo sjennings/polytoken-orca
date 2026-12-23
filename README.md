@@ -19,6 +19,10 @@ Orca launches Charm:   <Charm's command> --yolo [your arguments]
                               =  the Polytoken binary, hard-linked under the name `crush`
 ```
 
+**MiMo Code** can stand in too, and needs nothing from this repo: set its
+command to `polytoken new` and open it as a terminal. See
+[Charm or MiMo Code](#charm-or-mimo-code) for which to pick.
+
 The repo is also an Orca plugin, which adds a command to open Polytoken
 directly and another to install the script.
 
@@ -51,9 +55,26 @@ The plugin adds two entries to the command palette:
   Run it again after updating the plugin.
 
 To get Polytoken in the agent picker, or as an orchestration worker, you
-also need the Charm setting below. A plugin cannot do that part: Orca
+also need the Charm or MiMo Code setting below. A plugin cannot do that part: Orca
 1.4.319 reserves `agentHarnesses`, the manifest field for new agents, and
 refuses any plugin that uses it.
+
+## Charm or MiMo Code
+
+Either one opens Polytoken from the agent picker and runs it as an
+orchestration worker. You can set up both. Whichever you use no longer
+starts its own agent.
+
+| | Charm | MiMo Code |
+|---|---|---|
+| Command | `bin/crush`, by full path | `polytoken new` |
+| Process name | `crush`, through a hard link | `polytoken` |
+| Launch prompt | pasted into the open session | passed as `--prompt` |
+| `orca orchestration worker-start` | works | works |
+| `orca orchestration dispatch --inject` into an open session | works, but was refused once in three tries; a retry went through | always refused |
+
+MiMo Code is the simpler setup. Choose Charm if you want to send tasks into
+sessions that are already open.
 
 ## Set up Charm
 
@@ -79,7 +100,17 @@ If Charm is missing from the agent picker, restart Orca, because the window
 caches its scan of installed agents. `orca agent installed` asks Orca
 directly and lists what it can launch.
 
-### If you used the older Pi version
+## Set up MiMo Code
+
+In Orca, open **Settings → Agents → MiMo Code** and set:
+
+- **Command**: `polytoken new`, plus any options you want on every launch.
+  Press Return to save it; clicking elsewhere may not.
+- **Open as**: CLI. The default is Chat, which does not work with Polytoken.
+
+`polytoken` must be on the PATH of Orca's terminals.
+
+## If you used the older Pi version
 
 Earlier versions stood in for Orca's Pi agent and left seven
 `orca-pi-bridge-*` entries in `~/.config/polytoken/hooks.json`. While they
@@ -98,17 +129,27 @@ still holds `pi-polytoken.argv.log`, it stays; delete it by hand.
 ## Daily use
 
 - **Launch**: pick **Charm**, or run `orca agent launch --agent crush` or
-  `orca orchestration worker-start --agent crush ...`. To skip Charm, use
+  `orca orchestration worker-start --agent crush ...`. For MiMo Code, pick
+  **MiMo Code** or use `--agent mimo-code`. To skip both, use
   **Polytoken: New Session**.
-- **Name and icon**: the picker shows **Charm** with Charm's icon. Orca has
-  no way to rename a built-in agent.
+- **Name and icon**: the picker shows the borrowed agent's name and icon.
+  Orca has no way to rename a built-in agent.
+- **Workers**: a MiMo Code worker can ask its coordinator questions and take
+  messages while it works. If you send it more after it has reported, Orca
+  starts a new session, without the earlier conversation.
 - **Status**: Polytoken tells Orca when it is idle, working or done (through
   the terminal, OSC 7501), and `orca worktree ps` lists it as `polytoken`.
 - **Resume a session**: in a workspace terminal, run
   `<path>/bin/crush continue` to pick one, or `<path>/bin/crush continue <id>`.
+  For sessions started through MiMo Code, use `polytoken continue`.
 
 ## Known limitations
 
+These were seen with Charm, except the first:
+
+- **Orca refuses `dispatch --inject` into a MiMo Code session**, with
+  `no_agent_detected`. It looks for a process name or terminal title it
+  knows, and `polytoken` is not one. Use `worker-start`, or Charm.
 - **Resuming from Orca opens a new session.** Orca does not track Charm
   sessions, so its Resume, a restored terminal or a woken workspace runs
   Charm's command again. Use `crush continue` to return to a conversation.
@@ -126,7 +167,7 @@ still holds `pi-polytoken.argv.log`, it stays; delete it by hand.
 
 ## How it works
 
-### Why the command can't just be `polytoken`
+### Why Charm's command can't just be `polytoken`
 
 It fails for two reasons, both seen on Orca 1.4.280 and still true on
 1.4.319:
@@ -146,7 +187,10 @@ starts that. If the folder is on another filesystem it makes a copy instead.
 The folder is never on PATH, and the link is remade whenever the real binary
 changes, for example after `polytoken update`.
 
-### What Polytoken receives
+MiMo Code avoids both: Orca adds no bypass flag for it, and passes the launch
+prompt as `--prompt`, which `polytoken new` accepts.
+
+### What Polytoken receives through Charm
 
 | Orca gives | Polytoken gets |
 |---|---|
@@ -178,7 +222,7 @@ They use stubs, so they need no running Orca, Polytoken or Crush.
 ## Uninstall
 
 Clear Charm's command in Settings → Agents, or remove the `crush` link from
-PATH. Then:
+PATH. For MiMo Code, clear its command and set **Open as** back to Chat. Then:
 
 ```sh
 orca plugin uninstall local.polytoken       # `orca plugin list` shows the key
@@ -191,7 +235,8 @@ Orca updates itself, and this setup depends on details of its code. They are
 recorded in [`docs/orca-crush-contract.md`](docs/orca-crush-contract.md),
 each with where it was read. After an update, re-check §1, §2 and §7: the
 agent id, the flag Orca adds, `expectedProcess`, and how the prompt is
-delivered for `crush`.
+delivered for `crush`. For `mimo-code`, check that Orca still passes the
+prompt as `--prompt` and adds no flag of its own.
 
 If Orca starts accepting `agentHarnesses` in plugins, or adds Polytoken
-itself, use that instead of the Charm stand-in.
+itself, use that instead of a stand-in.
