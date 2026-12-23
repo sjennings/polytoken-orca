@@ -2,3 +2,7 @@
 .DS_Store
 *.log
 tmp/
+
+# Orca plugin: generated typings
+.orca/
+node_modules/

@@ -2,8 +2,9 @@
 
 The facts about Orca that the Charm (`crush`) mask depends on, each with
 where it was read, so drift can be re-checked quickly after Orca updates
-itself. Read on 2026-11-27 from **production Orca 1.4.278 and 1.4.280** on
-the operator's Mac.
+itself. First read on 2026-11-27 from **production Orca 1.4.278 and
+1.4.280** on the operator's Mac; re-checked on 2026-12-22 on **1.4.319** with
+Polytoken **0.10.3**. §7 lists what changed and what was not re-read.
 
 Provenance keys:
 
@@ -143,3 +144,33 @@ From `polytoken --help` and `polytoken new --help`, 0.9.11 **[LOCAL]**:
 | `crush --yolo` (the launcher) in the same terminal, then a prompt sent through Orca | 2026-11-27 | 1.4.280 | ✅ process `crush`; alias hard-linked; prompt pasted and submitted; Polytoken showed the prompt and started the turn. The model reply did not arrive: Polytoken's own provider is set to `http://localhost:3456` and nothing was listening there (connection refused), which is outside this repo |
 | Launch from Orca with the launcher as Charm's command (`agentCmdOverrides.crush` = full path of `bin/crush`, Charm permission `own`): `orca agent launch --agent crush` with a prompt, run twice by the coordinator | 2026-11-27 | 1.4.280 | ✅ started `~/.local/share/polytoken-orca/crush new`; Orca submitted the prompt; Polytoken (default model `zai/glm-5.4`) replied in 3.75 s. The since-removed plugin (0.1.0) was still installed and rewrote the command to the alias itself, so `bin/crush` was not the code that ran |
 | The same launch with no plugin installed, so `bin/crush` itself runs | — | — | **not yet run**. Its parts are covered above: the launcher started by hand in an Orca terminal, and the process-name rule that decides prompt delivery |
+| The same launch with no plugin installed, so `bin/crush` itself runs: `orca agent launch --agent crush --surface terminal --prompt …` | 2026-12-22 | 1.4.319 | ✅ prompt submitted and answered, about 5 s in all, also with the alias deleted beforehand |
+| First such launch of the day, alias still from 0.9.11 | 2026-12-22 | 1.4.319 | ❌ session opened, prompt lost, though Orca reported `handed-to-terminal`. Polytoken's log shows 11 s between process start and TUI. `update_check.json` was rewritten in that window, so the update check is the probable cause; not proven |
+| Launches with an 11 s delay added before the TUI: as the shell, as a silent process named `crush`, and as one that prints a line first | 2026-12-22 | 1.4.319 | ✅ all three delivered the prompt, so a delay alone does not lose it |
+| `polytoken new` started under its own name, then a prompt sent through Orca | 2026-12-22 | 1.4.319 | ❌ status row appears (`agentType: polytoken`), but the send result has no `submit` receipt: typed as raw input. The alias is still needed |
+| Plugin tests, `orca plugin validate .` | 2026-12-22 | 1.4.319 | 4 pass; valid. The plugin was **not** installed or run inside Orca |
+
+## 7. Changes in Orca 1.4.319 and Polytoken 0.10.3
+
+- **Status now works.** Orca reads the Program Status Protocol (OSC 7501,
+  `shared/program-status/protocol.js` **[BUNDLE]**), and Polytoken's TUI emits
+  it: `state=idle|working|done:app=polytoken` **[LOCAL]**. `orca worktree ps`
+  lists the terminal with `agentType: polytoken` **[LIVE]**. This replaces the
+  §4 statement that Orca has only the process name to go on. There is still
+  no `/hook/crush` route **[BUNDLE]**.
+- **Launch prompt timing.** For an agent without its own readiness marker,
+  Orca waits for bracketed paste to be enabled and then 1.5 s without output;
+  after 8 s it falls back to a general idle check, within 60 s overall. It
+  then checks that the agent is in the foreground and pastes **[BUNDLE]**.
+  This replaces the 30 × 150 ms poll of §2 for launches.
+- **Unchanged:** agent id, display name, `detectCmd`, `--yolo`,
+  `stdin-after-start` **[BUNDLE]**; `agentCmdOverrides.crush` and where
+  settings are kept **[SETTINGS]**; Polytoken still rejects `--yolo`, and
+  still has `new`, `continue` and `attach` **[LOCAL]**.
+- **Moved:** `agent-process-recognition.js` and `tui-agent-launch-command.js`
+  are no longer separate files; that code is in
+  `out/main/chunks/packed-backend-*.js` inside `app.asar`.
+- **Plugins cannot define agents.** `contributes.agentHarnesses` is reserved
+  and must be empty (`shared/plugins/contributions/plugin-contribution-points.js`
+  **[BUNDLE]**).
+- **Not re-read:** the picker cache (§3) and session resume (§4).

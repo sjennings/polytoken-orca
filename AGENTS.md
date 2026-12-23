@@ -1,8 +1,8 @@
 # AGENTS.md — polytoken-orca
 
 Repo that lets Polytoken stand in for Orca's Charm agent (agent id `crush`):
-one launcher script used as Charm's command, tests and docs. No Orca fork,
-no Orca plugin.
+one launcher script used as Charm's command, an Orca plugin that ships it,
+tests and docs. No Orca fork.
 
 ## Layout
 
@@ -10,6 +10,9 @@ no Orca plugin.
   Agents (by full path), or put on PATH as `crush`. It drops the flag Orca
   adds for Charm, keeps the process alias current, and starts Polytoken
   under the name `crush`.
+- `orca-plugin.json`, `src/` — the Orca plugin (the repo root is the plugin
+  folder): palette commands to open a session and to install the launcher at
+  a stable path. TypeScript, loaded by Orca as written.
 - `legacy/uninstall-pi-bridge.sh` — removes what the retired Pi masquerade
   installed (seven `orca-pi-bridge-*` hook entries, two scripts, our `pi`
   shim). Transaction contract: validate everything before mutating; stage
@@ -22,6 +25,15 @@ no Orca plugin.
 
 ## Contracts
 
+- **All launch rules live in `bin/crush`.** The plugin only runs or copies
+  it; do not re-implement flag or alias handling in TypeScript.
+- **No `agent.launch.before` hook.** Orca waits on it before every agent's
+  launch and skips it for restored sessions. A hook plugin was tried and
+  removed for this (`a9d1725`, `46e2659`).
+- **Never point a setting at the installed plugin folder.** Its path changes
+  with every update; use the launcher copy in
+  `~/.local/share/polytoken-orca/launcher/`.
+
 - **The process is named `crush`.** Never start Polytoken for a Charm
   launch as `polytoken`, through a symlink, or through a wrapper that stays
   in front: Orca then sees no agent and never submits the prompt (contract
@@ -32,7 +44,9 @@ no Orca plugin.
 - **No orchestrator flag** is ever passed to Polytoken.
 - **Tests**: run all suites before committing —
   `for t in test/test_*.sh; do sh "$t" || exit 1; done` (17 + 8
-  assertions). Failure-injection tests PATH-override `mv`/`ln`; keep the
+  assertions), and for the plugin `orca plugin test .` (4) and
+  `orca plugin validate .`; `orca plugin types . && tsc -p .` type-checks
+  it. Failure-injection tests PATH-override `mv`/`ln`; keep the
   scripts calling plain `mv`/`cp`/`rm`/`ln` by name so injection keeps
   working. Tests run under a temporary HOME with a recording `polytoken`
   stub and must not depend on a real Polytoken.
@@ -52,12 +66,9 @@ no Orca plugin.
 
 ## Status
 
-- Charm mask checked 2026-11-27 against production Orca **1.4.280** and
-  Polytoken **0.9.11**: see `docs/orca-crush-contract.md` §6 for what was
+- Charm mask re-checked 2026-12-22 against production Orca **1.4.319** and
+  Polytoken **0.10.3**: see `docs/orca-crush-contract.md` §6 for what was
   run live and what was not.
-- An Orca launch-hook plugin (`plugin/`, `local.polytoken-crush`) existed
-  for one commit and was removed: with the launcher set as Charm's command
-  it added nothing, and launches Orca does not hook never reached it.
 - The Pi masquerade (tags `v0`/`v1`/`v2`, verified on Orca 1.4.184 and
   1.4.205) is retired. Its files live in git history; only its uninstaller
   remains, under `legacy/`.
